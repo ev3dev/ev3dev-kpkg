@@ -1,18 +1,12 @@
-This is not really a debian package, just a script to call make-kpkg to build
-the ev3dev kernel and modules.
+This is a script for building the official kernel packages for ev3dev on the EV3.
 
-It is for building official releases. If you just want to compile the kernel,
-see <https://github.com/ev3dev/ev3dev-buildscripts>.
+It needs Docker, git and `dpkg-dev`. To build the packages:
 
-**IMPORTANT**: Requires patched version of `kernel-package` due to
-<https://bugs.debian.org/cgi-bin/bugreport.cgi?bug=890817>. This is available
-in the ev3dev tool PPA for Ubuntu 18.04.
+1. Update the `ev3-kernel` submodule, including its own `drivers/lego` submodule.
+2. Add an entry to `ev3dev-ev3/changelog`. The name is
+   `linux-source-<kernel version>`.
+3. Run `./build-release test` to try it, or `./build-release` to also tag the
+   kernel.
 
-
-Build depends: `kernel-package devscripts module-assistant  gcc-linaro-arm-linux-gnueabihf-6.4 `
-
-Toolchain package is in ev3dev PPA:
-
-```
-sudo add-apt-repository ppa:ev3dev/tools
-```
+The packages and a `.changes` file end up in `build/`. Then update
+[linux-latest-ev3dev-ev3](https://github.com/ev3dev/linux-latest-ev3dev-ev3).

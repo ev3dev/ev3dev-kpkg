@@ -1,5 +1,2 @@
-*.deb
-*.dsc
-*.changes
-*.upload
+build/
 .vscode/

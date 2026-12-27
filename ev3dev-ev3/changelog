@@ -1,3 +1,25 @@
+linux-source-6.18.68-ev3dev-3.0.0-ev3 (1) trixie; urgency=medium
+
+  * Update to Linux 6.18.68
+  * The lms2012-compat drivers (LEGO firmware) are not built anymore
+  * Faster system: optimize for speed, turn off unused features and security
+    hardening
+  * Color displays use a device tree overlay instead of a separate device tree
+  * Faster Bluetooth setup
+  * lego-linux-drivers 3.0.0:
+    * Motors use less CPU time while they are not running
+    * Writing the position of a motor while it is running now fails with EBUSY
+    * Fix run-to-rel-pos after setting the position
+    * Fix losing the held position when the position is set
+    * Fix setting the PCM volume and playing sound right after a beep
+    * Fix crashes when I2C sensors or a WeDo hub are unplugged
+    * The WeDo hub is a HID device now, so it also works with hidraw
+    * Fix the RGB-RAW mode of the LEGO EV3 color sensor and improve UART sensors
+      (thanks Jakub Vaněk)
+  * Thanks to Project516 for the update to Linux 6.18
+
+ -- David Lechner <david@lechnology.com>  Sat, 26 Dec 2026 23:22:27 -0600
+
 linux-source-4.19.85-ev3dev-3-beta2-ev3 (1) buster; urgency=medium
 
   * Rebase on upstream kernel 4.19.85

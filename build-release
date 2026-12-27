@@ -1,109 +1,64 @@
 #!/bin/bash
+#
+# Builds the kernel packages for ev3dev in Docker. The packages end up in build/.
+# With "test", there is no git tag and the kernel does not have to be committed.
 
 set -e
 
-CROSS_COMPILE=/usr/lib/x86_64-linux-gnu/gcc-arm-linux-gnueabihf-8.3/bin/arm-linux-gnueabihf-
+cd "$(dirname "$0")"
 
-if [ "$FLAVOR" = "ev3" ]; then
-    OVERLAY_DIR="ev3dev-ev3"
-    KERNEL_DIR="ev3-kernel"
-    DEBARCH="armel"
-    DEFCONFIG="ev3dev_defconfig"
-    DPUT_HOST="ev3dev-debian"
-elif [ "$FLAVOR" = "rpi" ]; then
-    OVERLAY_DIR="ev3dev-rpi"
-    KERNEL_DIR="rpi-kernel"
-    DEBARCH="armhf"
-    DEFCONFIG="bcmrpi_defconfig"
-    DPUT_HOST="ev3dev-raspbian"
-elif [ "$FLAVOR" = "rpi2" ]; then
-    OVERLAY_DIR="ev3dev-rpi2"
-    KERNEL_DIR="rpi-kernel"
-    DEBARCH="armhf"
-    DEFCONFIG="bcm2709_defconfig"
-    DPUT_HOST="ev3dev-debian"
-else
-    echo "Must specify kernel flavor. FLAVOR={ev3,rpi,rpi2}"
+KERNEL_DIR=ev3-kernel
+CHANGELOG=ev3dev-ev3/changelog
+
+SOURCE=$(dpkg-parsechangelog -l $CHANGELOG -S Source)
+REVISION=$(dpkg-parsechangelog -l $CHANGELOG -S Version)
+DISTRIBUTION=$(dpkg-parsechangelog -l $CHANGELOG -S Distribution)
+KERNEL_VERSION=${SOURCE#linux-source-}
+
+if [ "$1" != "test" ] && [ -n "$(git -C $KERNEL_DIR status --porcelain)" ]; then
+    echo "There are changes in $KERNEL_DIR that are not committed."
     exit 1
 fi
 
-CHANGELOG="${OVERLAY_DIR}/changelog"
+docker build --platform linux/amd64 -t ev3dev-kpkg - < Dockerfile
 
-REVISION=$(dpkg-parsechangelog -l${CHANGELOG}| sed -n -e 's/^Version: //p')
+rm -rf build
+mkdir -p build/obj
 
-PACKAGE_VERSION=$(dpkg-parsechangelog -l${CHANGELOG}| sed -n -e 's/Source: linux-source-//p')
+docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
+    -e HOME=/tmp \
+    -e DEBFULLNAME="$(dpkg-parsechangelog -l $CHANGELOG -S Maintainer | sed 's/ <.*//')" \
+    -e DEBEMAIL="$(dpkg-parsechangelog -l $CHANGELOG -S Maintainer | sed 's/.*<\(.*\)>/\1/')" \
+    -e KBUILD_BUILD_USER=ev3dev -e KBUILD_BUILD_HOST=ev3dev \
+    -e KDEB_SOURCENAME="$SOURCE" -e KDEB_PKGVERSION="$REVISION" \
+    -e KDEB_CHANGELOG_DIST="$DISTRIBUTION" \
+    -v "$PWD/$KERNEL_DIR:/src:ro" -v "$PWD/$CHANGELOG:/changelog:ro" \
+    -v "$PWD/build:/build" -w /src \
+    ev3dev-kpkg bash -ec '
+        # LOCALVERSION= so that the version does not end with "+"
+        make="make O=/build/obj ARCH=arm CROSS_COMPILE=arm-linux-gnueabi- \
+            LOCALVERSION= -j$(nproc)"
+        $make KCONFIG_ALLCONFIG=drivers/lego/ev3dev_defconfig alldefconfig
+        version=$($make -s kernelrelease)
+        if [ "$version" != "'"$KERNEL_VERSION"'" ]; then
+            echo "The kernel is version $version, not '"$KERNEL_VERSION"' as in the changelog."
+            exit 1
+        fi
+        # -d: the build dependencies for armel are not installed
+        $make DPKG_FLAGS=-d bindeb-pkg
 
-# make sure git is ignoring debian/control in all of the modules because
-# it is automatically updated
+        # Debian has its own linux-libc-dev. Use our changelog in the .changes file.
+        cd /build/obj
+        rm ../linux-libc-dev_*.deb ../*.changes ../*.buildinfo
+        sed -i "/^linux-libc-dev_/d; /\.buildinfo /d" debian/files
+        cp /changelog debian/changelog
+        DEB_HOST_ARCH=armel dpkg-genchanges --build=binary > "/build/ev3dev-kernel_${version}_armel.changes"
+    '
 
-if [ ! -z $MODULES_TARGET ]; then
-    pushd modules
-
-    for d in $(ls)
-    do
-        pushd ${d}
-        git update-index --assume-unchanged debian/control
-        popd
-    done
-
-    popd
-fi
-
-# change to the kernel directory to do the actual building
-pushd $KERNEL_DIR
-
-cleanup() {
-    echo "---- CLEANING UP ----"
-    make ARCH=arm distclean
-    git clean -dfX
-    git clean -df
-    find ../modules -mindepth 1 -maxdepth 1 -type d -exec make -C {} clean \;
-}
-cleanup
-
-if [ "$1" == "clean" ]; then
-    exit 0
-fi
-
-echo "---- LOADING DEFAULT CONFIGURATION ----"
-make CROSS_COMPILE=${CROSS_COMPILE} ARCH=arm ${DEFCONFIG}
-# make sure kernel version (uname -v) matches debian revision
-echo $(( $(expr match ${REVISION} '^[0-9]*') - 1 )) > .version
-
-echo "---- CHECKING REVISION -----"
-# Don't add '+' to version
-touch .scmversion
-KERNEL_VERSION=$(make ARCH=arm kernelrelease | tail -n 1)
-
-if [ "${PACKAGE_VERSION}" != "${KERNEL_VERSION}" ]; then
-    echo "Kernel version (${KERNEL_VERSION}) does not match ${CHANGELOG} version (${PACKAGE_VERSION})."
-    exit 1
-fi
+rm -rf build/obj
 
 if [ "$1" != "test" ]; then
-    git tag -a "v${KERNEL_VERSION}_${REVISION//\~/rc}" -m "official release"
+    git -C $KERNEL_DIR tag -a "v${KERNEL_VERSION}_${REVISION}" -m "official release"
 fi
 
-echo "---- BUILDING PACKAGES ----"
-export $(dpkg-architecture -a${DEBARCH})
-MODULE_LOC=../modules \
-    make-kpkg --rootcmd fakeroot --overlay-dir ../${OVERLAY_DIR} \
-    --arch arm --subarch=${DEBARCH} --cross-compile ${CROSS_COMPILE} \
-    --initrd --revision ${REVISION} --jobs $(nproc) \
-    kernel_image kernel_headers ${MODULES_TARGET}
-
-echo "---- GENERATING CHANGES FILE ----"
-CHANGES_FILE="../ev3dev-kernel_${KERNEL_VERSION}_${REVISION}_${DEBARCH}.changes"
-dpkg-genchanges -b > ${CHANGES_FILE}
-# dpkg-genchanges includes host arch for some reason, so we have to remove it
-sed -i "s/ amd64//" ${CHANGES_FILE}
-
-cleanup
-popd
-
-if [ "$1" != "test" ]; then
-    echo "---- SIGNING AND UPLOADING ----"
-    debsign *.changes
-    dput ${DPUT_HOST} *.changes
-    ./rmdeb
-fi
+ls -l build
