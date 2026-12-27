@@ -1,0 +1,64 @@
+name: Package
+
+on:
+  push:
+    branches: [ev3dev-trixie]
+    tags: ['ev3dev-trixie/*']
+  pull_request:
+  workflow_dispatch: # dry run of a release
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-24.04
+    outputs:
+      distribution: ${{ steps.changelog.outputs.distribution }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Read the changelog
+        id: changelog
+        run: |
+          field() { dpkg-parsechangelog -l ev3dev-ev3/changelog -S "$1"; }
+          source="$(field Source)"
+          echo "version=${source#linux-source-}_$(field Version)" >> "$GITHUB_OUTPUT"
+          echo "distribution=$(field Distribution)" >> "$GITHUB_OUTPUT"
+      - name: Check that the tag matches the changelog
+        if: github.ref_type == 'tag'
+        env:
+          EXPECTED: ev3dev-${{ steps.changelog.outputs.distribution }}/${{ steps.changelog.outputs.version }}
+        run: test "$GITHUB_REF_NAME" = "$EXPECTED"
+      - name: Build
+        run: ./build-release test
+      - uses: docker/setup-qemu-action@v3
+        with:
+          platforms: arm
+      - name: Install the packages on a clean system
+        env:
+          IMAGE: debian:${{ steps.changelog.outputs.distribution }}
+        run: |
+          docker run --rm -i --platform linux/arm/v5 -v "$PWD/build:/build:ro" "$IMAGE" bash -eux << 'EOF'
+          export DEBIAN_FRONTEND=noninteractive
+          apt-get update -q
+          apt-get install -qy --no-install-recommends /build/*.deb < /dev/null
+          EOF
+      - uses: actions/upload-artifact@v7
+        with:
+          name: package
+          path: |
+            build/*.deb
+            build/*.changes
+          if-no-files-found: error
+
+  publish:
+    if: github.ref_type == 'tag' || github.event_name == 'workflow_dispatch'
+    needs: build
+    uses: ev3dev/.github/.github/workflows/upload.yml@v1
+    with:
+      distribution: ${{ needs.build.outputs.distribution }}
+      dry-run: ${{ github.event_name == 'workflow_dispatch' }}
+    secrets: inherit
