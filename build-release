@@ -32,6 +32,7 @@ docker run --rm --platform linux/amd64 --user "$(id -u):$(id -g)" \
     -e KBUILD_BUILD_USER=ev3dev -e KBUILD_BUILD_HOST=ev3dev \
     -e KDEB_SOURCENAME="$SOURCE" -e KDEB_PKGVERSION="$REVISION" \
     -e KDEB_CHANGELOG_DIST="$DISTRIBUTION" \
+    -e KDEB_INITRD=No \
     -v "$PWD/$KERNEL_DIR:/src:ro" -v "$PWD/$CHANGELOG:/changelog:ro" \
     -v "$PWD/build:/build" -w /src \
     ev3dev-kpkg bash -ec '
