@@ -1,3 +1,15 @@
+linux-source-7.4.0-ev3dev-3.1.0-ev3 (1) trixie; urgency=medium
+
+  * Update to Linux 7.4
+  * Use 1 MB less memory for kernel objects than Linux 7.4 normally does
+  * Remove the ev3dev boot logo
+  * Fix the minimum and maximum voltage of the battery
+  * lego-linux-drivers 3.1.0:
+    * Fix UART sensors losing the connection while the EV3 starts
+    * Fix a possible crash when a UART sensor is disconnected
+
+ -- David Lechner <david@lechnology.com>  Thu, 31 Dec 2026 20:00:00 -0600
+
 linux-source-6.18.71-ev3dev-3.0.1-ev3 (1) trixie; urgency=medium
 
   * Update to Linux 6.18.71
